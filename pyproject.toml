@@ -1,0 +1,27 @@
+[project]
+name = "browser-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "browser-use>=1.0.12",
+    "markdown>=3.7",
+    "pyside6>=6.8",
+    "pyside6-fluent-widgets>=1.11",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+browser-agent = "browser_agent.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3", 
+]

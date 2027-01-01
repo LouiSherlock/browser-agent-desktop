@@ -1,0 +1,99 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 tag（如 v0.1.0）；留空则只构建，不创建 Release"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.mode }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [onefile, onedir]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+        shell: pwsh
+
+      - name: Build with PyInstaller
+        run: .\build.ps1 -Mode ${{ matrix.mode }}
+        shell: pwsh
+
+      - name: Package artifact
+        shell: pwsh
+        run: |
+          $version = "${{ inputs.tag || github.ref_name }}"
+          if (-not $version) { $version = "dev" }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+
+          if ("${{ matrix.mode }}" -eq "onefile") {
+            $target = "release/BrowserAgent-$version-windows-x64-onefile.exe"
+            Copy-Item "dist/BrowserAgent.exe" $target
+          } else {
+            $target = "release/BrowserAgent-$version-windows-x64-onedir.zip"
+            Compress-Archive -Path "dist/BrowserAgent" -DestinationPath $target -Force
+          }
+
+          Write-Host "Artifact: $target"
+          "ARTIFACT_PATH=$target" >> $env:GITHUB_ENV
+          "ARTIFACT_NAME=$(Split-Path -Leaf $target)" >> $env:GITHUB_ENV
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.ARTIFACT_PATH }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh artifacts
+
+      - name: Create / update Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Browser Agent Desktop ${{ inputs.tag || github.ref_name }}
+          files: artifacts/**
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
